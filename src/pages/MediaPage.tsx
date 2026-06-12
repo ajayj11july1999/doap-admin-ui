@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import SearchInput from '../components/SearchInput';
 import {
-  Upload,
-  Search,
-  Trash2,
   Film,
   ImageIcon,
   FolderPlus,
   Pencil,
   X,
   FolderOpen,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
 
@@ -326,18 +326,12 @@ export default function MediaPage() {
 
         <div className="lg:col-span-3">
           <div className="flex flex-wrap gap-3 mb-6">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search
-                size={16}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-              />
-              <input
-                className="input pl-9"
-                placeholder="Search media..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+            <SearchInput
+              className="flex-1 min-w-[200px]"
+              placeholder="Search media..."
+              value={search}
+              onChange={setSearch}
+            />
             <select
               className="input w-auto"
               value={typeFilter}

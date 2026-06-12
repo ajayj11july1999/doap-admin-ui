@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import { flattenZones } from '../lib/utils';
 
@@ -10,18 +10,46 @@ interface Inventory {
   description?: string;
 }
 
+interface ZoneOption {
+  _id: string;
+  label: string;
+}
+
+interface CampaignForm {
+  name: string;
+  inventoryIds: string[];
+  targetZoneIds: string[];
+  priority: number;
+}
+
+interface CampaignListItem {
+  _id: string;
+  name: string;
+  status: string;
+  priority: number;
+  inventoryIds?: Array<{ _id: string; name: string } | string>;
+  targetZoneIds?: Array<{ _id: string; name: string } | string>;
+}
+
+const emptyForm = (): CampaignForm => ({
+  name: '',
+  inventoryIds: [],
+  targetZoneIds: [],
+  priority: 5,
+});
+
+function resolveId(item: { _id: string; name: string } | string): string {
+  return typeof item === 'string' ? item : item._id;
+}
+
 export default function CampaignsPage() {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({
-    name: '',
-    inventoryIds: [] as string[],
-    targetZoneIds: [] as string[],
-    priority: 5,
-  });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<CampaignForm>(emptyForm());
 
   const { data: campaigns = [] } = useQuery({
     queryKey: ['campaigns'],
-    queryFn: async () => (await api.get('/campaigns')).data,
+    queryFn: async () => (await api.get('/campaigns')).data as CampaignListItem[],
   });
 
   const { data: inventories = [] } = useQuery<Inventory[]>({
@@ -29,17 +57,17 @@ export default function CampaignsPage() {
     queryFn: async () => (await api.get('/media-inventories')).data,
   });
 
-  const { data: grouped } = useQuery({
-    queryKey: ['media-grouped'],
-    queryFn: async () => (await api.get('/media/grouped')).data,
-  });
-
   const { data: zoneTree = [] } = useQuery({
     queryKey: ['zones-tree'],
     queryFn: async () => (await api.get('/zones/tree')).data,
   });
 
-  const zoneOptions = flattenZones(zoneTree);
+  const zoneOptions: ZoneOption[] = flattenZones(zoneTree);
+
+  const { data: grouped } = useQuery({
+    queryKey: ['media-grouped'],
+    queryFn: async () => (await api.get('/media/grouped')).data,
+  });
 
   const inventoryCounts = new Map<string, number>();
   grouped?.sections?.forEach(
@@ -48,12 +76,26 @@ export default function CampaignsPage() {
     },
   );
 
+  const resetForm = () => {
+    setEditingId(null);
+    setForm(emptyForm());
+  };
+
   const publishMutation = useMutation({
-    mutationFn: (body: typeof form) =>
+    mutationFn: (body: CampaignForm) =>
       api.post('/campaigns', { ...body, status: 'active' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['campaigns'] });
-      setForm({ name: '', inventoryIds: [], targetZoneIds: [], priority: 5 });
+      resetForm();
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CampaignForm }) =>
+      api.put(`/campaigns/${id}`, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['campaigns'] });
+      resetForm();
     },
   });
 
@@ -64,13 +106,27 @@ export default function CampaignsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/campaigns/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campaigns'] }),
+    onSuccess: (_data, id) => {
+      queryClient.invalidateQueries({ queryKey: ['campaigns'] });
+      if (editingId === id) resetForm();
+    },
   });
 
   const handleDeleteCampaign = (id: string, name: string) => {
     if (window.confirm(`Delete campaign "${name}"? This cannot be undone.`)) {
       deleteMutation.mutate(id);
     }
+  };
+
+  const openEdit = (campaign: CampaignListItem) => {
+    setEditingId(campaign._id);
+    setForm({
+      name: campaign.name,
+      inventoryIds: (campaign.inventoryIds ?? []).map(resolveId),
+      targetZoneIds: (campaign.targetZoneIds ?? []).map(resolveId),
+      priority: campaign.priority,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const toggleInventory = (id: string) => {
@@ -91,20 +147,40 @@ export default function CampaignsPage() {
     }));
   };
 
+  const isSubmitting = publishMutation.isPending || updateMutation.isPending;
+  const canSubmit = form.inventoryIds.length > 0 && form.targetZoneIds.length > 0;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingId) {
+      updateMutation.mutate({ id: editingId, body: form });
+    } else {
+      publishMutation.mutate(form);
+    }
+  };
+
   return (
     <div>
       <h1 className="text-2xl font-bold mb-6">Campaign Management</h1>
 
       <div className="grid xl:grid-cols-2 gap-6">
         <div className="card">
-          <h2 className="font-semibold mb-4">Publish Campaign</h2>
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              publishMutation.mutate(form);
-            }}
-          >
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-semibold">
+              {editingId ? 'Edit Campaign' : 'Publish Campaign'}
+            </h2>
+            {editingId && (
+              <button
+                type="button"
+                className="text-sm text-[var(--muted)] hover:text-white"
+                onClick={resetForm}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+
+          <form className="space-y-4" onSubmit={handleSubmit}>
             <input
               className="input"
               placeholder="Campaign name"
@@ -141,21 +217,26 @@ export default function CampaignsPage() {
             </div>
 
             <div>
-              <p className="text-sm text-[var(--muted)] mb-2">Select Places (Zones)</p>
-              <div className="max-h-40 overflow-auto space-y-1 border border-[var(--border)] rounded-lg p-3">
-                {zoneOptions.map((z) => (
+              <p className="text-sm text-[var(--muted)] mb-2">Select Zones</p>
+              <div className="space-y-2 max-h-48 overflow-auto border border-[var(--border)] rounded-lg p-3">
+                {zoneOptions.map((zone) => (
                   <label
-                    key={z._id}
+                    key={zone._id}
                     className="flex items-center gap-2 text-sm cursor-pointer"
                   >
                     <input
                       type="checkbox"
-                      checked={form.targetZoneIds.includes(z._id)}
-                      onChange={() => toggleZone(z._id)}
+                      checked={form.targetZoneIds.includes(zone._id)}
+                      onChange={() => toggleZone(zone._id)}
                     />
-                    {z.label}
+                    <span>{zone.label}</span>
                   </label>
                 ))}
+                {!zoneOptions.length && (
+                  <p className="text-xs text-[var(--muted)]">
+                    Add zones in Zone Management first (via Google Maps search)
+                  </p>
+                )}
               </div>
             </div>
 
@@ -173,74 +254,81 @@ export default function CampaignsPage() {
 
             <button
               className="btn-primary w-full"
-              disabled={
-                publishMutation.isPending ||
-                !form.inventoryIds.length ||
-                !form.targetZoneIds.length
-              }
+              disabled={isSubmitting || !canSubmit}
             >
-              {publishMutation.isPending ? 'Publishing...' : 'Publish Campaign'}
+              {isSubmitting
+                ? 'Saving...'
+                : editingId
+                  ? 'Save Changes'
+                  : 'Publish Campaign'}
             </button>
           </form>
         </div>
 
         <div className="card">
-          <h2 className="font-semibold mb-4">Published Campaigns</h2>
+          <h2 className="font-semibold mb-4">Campaigns</h2>
           <div className="space-y-3">
-            {campaigns.map(
-              (c: {
-                _id: string;
-                name: string;
-                status: string;
-                priority: number;
-                inventoryIds?: Array<{ name: string }>;
-                targetZoneIds?: Array<{ name: string }>;
-              }) => (
-                <div
-                  key={c._id}
-                  className="p-3 rounded-lg border border-[var(--border)]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-medium">{c.name}</p>
-                      <p className="text-xs text-[var(--muted)] mt-1">
-                        {c.status} · Priority {c.priority}
-                      </p>
-                      <p className="text-xs text-[var(--muted)] mt-1">
-                        Inventory:{' '}
-                        {c.inventoryIds?.map((i) => i.name).join(', ') || '-'}
-                      </p>
-                      <p className="text-xs text-[var(--muted)]">
-                        Places:{' '}
-                        {c.targetZoneIds?.map((z) => z.name).join(', ') || '-'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {c.status !== 'active' && (
-                        <button
-                          className="btn-primary text-sm"
-                          onClick={() => republishMutation.mutate(c._id)}
-                        >
-                          Publish
-                        </button>
-                      )}
+            {campaigns.map((c) => (
+              <div
+                key={c._id}
+                className={`p-3 rounded-lg border ${
+                  editingId === c._id
+                    ? 'border-[var(--primary)] bg-[var(--primary)]/5'
+                    : 'border-[var(--border)]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-medium">{c.name}</p>
+                    <p className="text-xs text-[var(--muted)] mt-1">
+                      {c.status} · Priority {c.priority}
+                    </p>
+                    <p className="text-xs text-[var(--muted)] mt-1">
+                      Inventory:{' '}
+                      {c.inventoryIds
+                        ?.map((i) => (typeof i === 'string' ? i : i.name))
+                        .join(', ') || '-'}
+                    </p>
+                    <p className="text-xs text-[var(--muted)]">
+                      Zones:{' '}
+                      {c.targetZoneIds
+                        ?.map((z) => (typeof z === 'string' ? z : z.name))
+                        .join(' · ') || '-'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      className="p-2 rounded-lg text-[var(--primary)] hover:bg-[var(--primary)]/10 transition-colors"
+                      title="Edit campaign"
+                      onClick={() => openEdit(c)}
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    {c.status !== 'active' && (
                       <button
-                        type="button"
-                        className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-                        title="Delete campaign"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => handleDeleteCampaign(c._id, c.name)}
+                        className="btn-primary text-sm"
+                        onClick={() => republishMutation.mutate(c._id)}
                       >
-                        <Trash2 size={16} />
+                        Publish
                       </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
+                      title="Delete campaign"
+                      disabled={deleteMutation.isPending}
+                      onClick={() => handleDeleteCampaign(c._id, c.name)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
                   </div>
                 </div>
-              ),
-            )}
+              </div>
+            ))}
             {!campaigns.length && (
               <p className="text-[var(--muted)] text-center py-4">
-                No campaigns published yet
+                No campaigns yet
               </p>
             )}
           </div>

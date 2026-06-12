@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { playerApi } from '../api/client';
-import { flattenZones } from '../lib/utils';
+import LocationSearch from '../components/LocationSearch';
+import type { PlaceLocation } from '../lib/placeLocation';
 import {
   loadPlaylistCache,
   savePlaylistCache,
@@ -10,41 +11,36 @@ import {
 const PLAYLIST_POLL_MS = 30 * 1000;
 const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 
-interface Zone {
-  _id: string;
-  name: string;
-  children?: Zone[];
-}
-
 function RegistrationForm({ onRegistered }: { onRegistered: () => void }) {
-  const [zones, setZones] = useState<Array<{ _id: string; label: string }>>([]);
+  const [location, setLocation] = useState<PlaceLocation | null>(null);
   const [form, setForm] = useState({
     name: '',
     businessName: '',
     city: 'Chennai',
-    zoneId: '',
     building: '',
     floor: '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    fetch('/api/zones/tree')
-      .then((r) => r.json())
-      .then((tree: Zone[]) => setZones(flattenZones(tree)))
-      .catch(() => {});
-  }, []);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!location) {
+      setError('Please select a location from Google Maps search.');
+      return;
+    }
+
     setLoading(true);
     setError('');
     try {
-      const { data } = await playerApi.post('/screens/register', form);
+      const { data } = await playerApi.post('/screens/register', {
+        ...form,
+        location,
+      });
       localStorage.setItem('doap_screen_token', data.token);
       localStorage.setItem('doap_screen_id', data.screen._id);
-      localStorage.setItem('doap_screen_zone', data.screen.zoneId);
+      localStorage.setItem('doap_screen_zone', data.screen.zoneId ?? '');
+      localStorage.setItem('doap_screen_place', location.placeId);
       onRegistered();
     } catch {
       setError('Registration failed. Please check your details.');
@@ -58,7 +54,7 @@ function RegistrationForm({ onRegistered }: { onRegistered: () => void }) {
       <div className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl p-8 text-white">
         <h1 className="text-2xl font-bold mb-2">Screen Registration</h1>
         <p className="text-zinc-400 mb-6">
-          Register this display to start receiving zone-targeted ads
+          Select your business location on Google Maps to receive targeted ads
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -80,29 +76,14 @@ function RegistrationForm({ onRegistered }: { onRegistered: () => void }) {
             </div>
           ))}
 
-          <div>
-            <label className="text-sm text-zinc-400">Zone</label>
-            <select
-              className="w-full mt-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white"
-              value={form.zoneId}
-              onChange={(e) => setForm({ ...form, zoneId: e.target.value })}
-              required
-            >
-              <option value="">Select zone</option>
-              {zones.map((z) => (
-                <option key={z._id} value={z._id}>
-                  {z.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <LocationSearch value={location} onChange={setLocation} />
 
           {error && <p className="text-red-400 text-sm">{error}</p>}
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-lg"
+            disabled={loading || !location}
+            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold py-3 rounded-lg"
           >
             {loading ? 'Registering...' : 'Register Screen'}
           </button>
