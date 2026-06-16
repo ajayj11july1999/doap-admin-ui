@@ -91,7 +91,7 @@ export default function PincodesPage() {
           <h2 className="font-semibold mb-4">Add Pincode Range</h2>
           <p className="text-sm text-[var(--muted)] mb-4">
             Create a range like 629001 to 629050. Campaigns can target these
-            ranges and players receive inventory when their pincode falls inside.
+            ranges and players receive campaign media when their pincode falls inside.
           </p>
 
           <form className="space-y-4" onSubmit={handleCreate}>

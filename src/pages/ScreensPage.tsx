@@ -94,8 +94,8 @@ function ScreenTable({
                 <td className="py-3 pr-4 text-amber-500 text-xs">
                   {s.reason === 'no_campaign'
                     ? 'No campaign for this area'
-                    : s.reason === 'no_media_in_inventory'
-                      ? 'Campaign exists but no videos in inventory'
+                    : s.reason === 'no_media'
+                      ? 'Campaign exists but has no media'
                       : '-'}
                 </td>
               )}
@@ -150,8 +150,7 @@ export default function ScreensPage() {
           Screens without content ({data?.withoutContent?.length ?? 0})
         </h2>
         <p className="text-xs text-[var(--muted)] mb-4">
-          Registered at a location but no campaign or no videos in inventory for
-          that area yet.
+          Registered at a location but no campaign or no media for that area yet.
         </p>
         <ScreenTable rows={data?.withoutContent ?? []} showReason />
       </div>

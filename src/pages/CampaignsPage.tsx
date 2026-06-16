@@ -1,14 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Film, ImageIcon, Pencil, Trash2, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import { flattenZones } from '../lib/utils';
-
-interface Inventory {
-  _id: string;
-  name: string;
-  description?: string;
-}
 
 interface ZoneOption {
   _id: string;
@@ -22,9 +16,17 @@ interface PincodeRange {
   endPincode: string;
 }
 
+interface CampaignMedia {
+  _id: string;
+  name: string;
+  type: string;
+  url: string;
+  duration?: number;
+}
+
 interface CampaignForm {
   name: string;
-  inventoryIds: string[];
+  mediaIds: string[];
   targetZoneIds: string[];
   targetPincodeIds: string[];
   priority: number;
@@ -35,7 +37,7 @@ interface CampaignListItem {
   name: string;
   status: string;
   priority: number;
-  inventoryIds?: Array<{ _id: string; name: string } | string>;
+  mediaIds?: Array<CampaignMedia | string>;
   targetZoneIds?: Array<{ _id: string; name: string } | string>;
   targetPincodeIds?: Array<
     | { _id: string; name: string; startPincode: string; endPincode: string }
@@ -45,7 +47,7 @@ interface CampaignListItem {
 
 const emptyForm = (): CampaignForm => ({
   name: '',
-  inventoryIds: [],
+  mediaIds: [],
   targetZoneIds: [],
   targetPincodeIds: [],
   priority: 5,
@@ -66,19 +68,23 @@ function formatPincodeLabel(
   return `${range.name} (${span})`;
 }
 
+function resolveMedia(item: CampaignMedia | string): CampaignMedia | null {
+  if (typeof item === 'string') return null;
+  return item;
+}
+
 export default function CampaignsPage() {
   const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CampaignForm>(emptyForm());
+  const [mediaItems, setMediaItems] = useState<CampaignMedia[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const { data: campaigns = [] } = useQuery({
     queryKey: ['campaigns'],
     queryFn: async () => (await api.get('/campaigns')).data as CampaignListItem[],
-  });
-
-  const { data: inventories = [] } = useQuery<Inventory[]>({
-    queryKey: ['media-inventories'],
-    queryFn: async () => (await api.get('/media-inventories')).data,
   });
 
   const { data: zoneTree = [] } = useQuery({
@@ -93,21 +99,10 @@ export default function CampaignsPage() {
 
   const zoneOptions: ZoneOption[] = flattenZones(zoneTree);
 
-  const { data: grouped } = useQuery({
-    queryKey: ['media-grouped'],
-    queryFn: async () => (await api.get('/media/grouped')).data,
-  });
-
-  const inventoryCounts = new Map<string, number>();
-  grouped?.sections?.forEach(
-    (s: { inventory: Inventory; items: unknown[] }) => {
-      inventoryCounts.set(s.inventory._id, s.items.length);
-    },
-  );
-
   const resetForm = () => {
     setEditingId(null);
     setForm(emptyForm());
+    setMediaItems([]);
   };
 
   const publishMutation = useMutation({
@@ -148,24 +143,20 @@ export default function CampaignsPage() {
   };
 
   const openEdit = (campaign: CampaignListItem) => {
+    const resolvedMedia = (campaign.mediaIds ?? [])
+      .map(resolveMedia)
+      .filter((m): m is CampaignMedia => m !== null);
+
     setEditingId(campaign._id);
     setForm({
       name: campaign.name,
-      inventoryIds: (campaign.inventoryIds ?? []).map(resolveId),
+      mediaIds: resolvedMedia.map((m) => m._id),
       targetZoneIds: (campaign.targetZoneIds ?? []).map(resolveId),
       targetPincodeIds: (campaign.targetPincodeIds ?? []).map(resolveId),
       priority: campaign.priority,
     });
+    setMediaItems(resolvedMedia);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const toggleInventory = (id: string) => {
-    setForm((f) => ({
-      ...f,
-      inventoryIds: f.inventoryIds.includes(id)
-        ? f.inventoryIds.filter((i) => i !== id)
-        : [...f.inventoryIds, id],
-    }));
   };
 
   const toggleZone = (id: string) => {
@@ -186,9 +177,67 @@ export default function CampaignsPage() {
     }));
   };
 
+  const uploadMediaFile = async (file: File) => {
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('name', file.name.replace(/\.[^.]+$/, ''));
+
+      const response = editingId
+        ? await api.post(`/campaigns/${editingId}/media/upload`, formData)
+        : await api.post('/media/upload', formData);
+
+      const media = response.data as CampaignMedia;
+      setMediaItems((items) => [...items, media]);
+      setForm((f) => ({
+        ...f,
+        mediaIds: f.mediaIds.includes(media._id)
+          ? f.mediaIds
+          : [...f.mediaIds, media._id],
+      }));
+    } catch (err: unknown) {
+      const message =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message ?? 'Upload failed';
+      setUploadError(Array.isArray(message) ? message.join(', ') : message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    for (const file of files) {
+      await uploadMediaFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const removeMedia = async (mediaId: string) => {
+    if (
+      !window.confirm('Remove this media from the campaign? The file will be deleted.')
+    ) {
+      return;
+    }
+
+    if (editingId) {
+      await api.delete(`/campaigns/${editingId}/media/${mediaId}`);
+    } else {
+      await api.delete(`/media/${mediaId}`);
+    }
+
+    setMediaItems((items) => items.filter((m) => m._id !== mediaId));
+    setForm((f) => ({
+      ...f,
+      mediaIds: f.mediaIds.filter((id) => id !== mediaId),
+    }));
+  };
+
   const isSubmitting = publishMutation.isPending || updateMutation.isPending;
   const canSubmit =
-    form.inventoryIds.length > 0 &&
+    form.mediaIds.length > 0 &&
     (form.targetZoneIds.length > 0 || form.targetPincodeIds.length > 0);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -231,30 +280,77 @@ export default function CampaignsPage() {
             />
 
             <div>
-              <p className="text-sm text-[var(--muted)] mb-2">Select Inventory</p>
-              <div className="space-y-2 max-h-40 overflow-auto border border-[var(--border)] rounded-lg p-3">
-                {inventories.map((inv) => (
-                  <label
-                    key={inv._id}
-                    className="flex items-center gap-2 text-sm cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.inventoryIds.includes(inv._id)}
-                      onChange={() => toggleInventory(inv._id)}
-                    />
-                    <span className="font-medium">{inv.name}</span>
-                    <span className="text-[var(--muted)] text-xs">
-                      ({inventoryCounts.get(inv._id) ?? 0} media)
-                    </span>
-                  </label>
-                ))}
-                {!inventories.length && (
-                  <p className="text-xs text-[var(--muted)]">
-                    Create inventories in Media Library first
-                  </p>
-                )}
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-sm text-[var(--muted)]">Campaign Media</p>
+                <button
+                  type="button"
+                  className="btn-secondary text-sm flex items-center gap-1"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} />
+                  {uploading ? 'Uploading...' : 'Upload'}
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  accept="video/mp4,image/jpeg,image/png,image/jpg"
+                  multiple
+                  onChange={handleFileChange}
+                />
               </div>
+              {mediaItems.length ? (
+                <div className="grid grid-cols-2 gap-3 max-h-56 overflow-auto border border-[var(--border)] rounded-lg p-3">
+                  {mediaItems.map((item) => (
+                    <div
+                      key={item._id}
+                      className="relative rounded-lg overflow-hidden border border-[var(--border)] bg-black"
+                    >
+                      <div className="aspect-video flex items-center justify-center">
+                        {item.type === 'video' ? (
+                          <video
+                            src={item.url}
+                            className="w-full h-full object-contain"
+                            muted
+                          />
+                        ) : (
+                          <img
+                            src={item.url}
+                            alt={item.name}
+                            className="w-full h-full object-contain"
+                          />
+                        )}
+                      </div>
+                      <div className="absolute top-1 left-1 p-1 rounded bg-black/60 text-white">
+                        {item.type === 'video' ? (
+                          <Film size={12} />
+                        ) : (
+                          <ImageIcon size={12} />
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="absolute top-1 right-1 p-1 rounded bg-black/70 text-red-400 hover:bg-red-600 hover:text-white"
+                        onClick={() => removeMedia(item._id)}
+                        title="Remove media"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                      <p className="text-xs p-2 truncate">{item.name}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="border border-dashed border-[var(--border)] rounded-lg p-6 text-center">
+                  <p className="text-xs text-[var(--muted)]">
+                    Upload videos or images for this campaign
+                  </p>
+                </div>
+              )}
+              {uploadError && (
+                <p className="text-xs text-red-500 mt-2">{uploadError}</p>
+              )}
             </div>
 
             <div>
@@ -307,8 +403,8 @@ export default function CampaignsPage() {
                 )}
               </div>
               <p className="text-xs text-[var(--muted)] mt-2">
-                Select at least one zone or pincode range. Players receive
-                inventory when their screen pincode matches a selected range.
+                Select at least one zone or pincode range. Players receive campaign
+                media when their screen pincode matches a selected range.
               </p>
             </div>
 
@@ -356,10 +452,10 @@ export default function CampaignsPage() {
                       {c.status} · Priority {c.priority}
                     </p>
                     <p className="text-xs text-[var(--muted)] mt-1">
-                      Inventory:{' '}
-                      {c.inventoryIds
-                        ?.map((i) => (typeof i === 'string' ? i : i.name))
-                        .join(', ') || '-'}
+                      Media:{' '}
+                      {c.mediaIds?.length
+                        ? `${c.mediaIds.length} file(s)`
+                        : '-'}
                     </p>
                     <p className="text-xs text-[var(--muted)]">
                       Zones:{' '}

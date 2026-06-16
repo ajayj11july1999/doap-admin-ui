@@ -164,9 +164,7 @@ export default function MediaPage() {
       formData.append('file', uploadForm.file);
       formData.append('name', uploadForm.name || uploadForm.file.name);
       if (uploadForm.inventoryId) formData.append('inventoryId', uploadForm.inventoryId);
-      return api.post('/media/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      return api.post('/media/upload', formData);
     },
     onSuccess: () => {
       invalidate();
