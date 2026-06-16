@@ -14,6 +14,7 @@ export interface PlaceLocation {
   country?: string;
   matchAreas?: string[];
   source?: 'search' | 'address' | 'gps';
+  pincode?: string;
 }
 
 export interface LocationTypeOption {

@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   MapPin,
+  Hash,
   Monitor,
   Megaphone,
   Image,
@@ -18,6 +19,7 @@ import { useThemeStore } from '../../store/themeStore';
 const links = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/zones', label: 'Zones', icon: MapPin },
+  { to: '/admin/pincodes', label: 'Pincodes', icon: Hash },
   { to: '/admin/screens', label: 'Screens', icon: Monitor },
   { to: '/admin/campaigns', label: 'Campaigns', icon: Megaphone },
   { to: '/admin/media', label: 'Media Library', icon: Image },

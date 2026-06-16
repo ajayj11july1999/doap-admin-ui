@@ -5,6 +5,7 @@ import AdminLayout from './components/layout/AdminLayout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ZonesPage from './pages/ZonesPage';
+import PincodesPage from './pages/PincodesPage';
 import ScreensPage from './pages/ScreensPage';
 import CampaignsPage from './pages/CampaignsPage';
 import MediaPage from './pages/MediaPage';
@@ -37,6 +38,7 @@ export default function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="zones" element={<ZonesPage />} />
+            <Route path="pincodes" element={<PincodesPage />} />
             <Route path="screens" element={<ScreensPage />} />
             <Route path="campaigns" element={<CampaignsPage />} />
             <Route path="media" element={<MediaPage />} />

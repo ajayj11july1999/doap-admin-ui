@@ -15,10 +15,18 @@ interface ZoneOption {
   label: string;
 }
 
+interface PincodeRange {
+  _id: string;
+  name: string;
+  startPincode: string;
+  endPincode: string;
+}
+
 interface CampaignForm {
   name: string;
   inventoryIds: string[];
   targetZoneIds: string[];
+  targetPincodeIds: string[];
   priority: number;
 }
 
@@ -29,17 +37,33 @@ interface CampaignListItem {
   priority: number;
   inventoryIds?: Array<{ _id: string; name: string } | string>;
   targetZoneIds?: Array<{ _id: string; name: string } | string>;
+  targetPincodeIds?: Array<
+    | { _id: string; name: string; startPincode: string; endPincode: string }
+    | string
+  >;
 }
 
 const emptyForm = (): CampaignForm => ({
   name: '',
   inventoryIds: [],
   targetZoneIds: [],
+  targetPincodeIds: [],
   priority: 5,
 });
 
 function resolveId(item: { _id: string; name: string } | string): string {
   return typeof item === 'string' ? item : item._id;
+}
+
+function formatPincodeLabel(
+  range: { name: string; startPincode: string; endPincode: string } | string,
+): string {
+  if (typeof range === 'string') return range;
+  const span =
+    range.startPincode === range.endPincode
+      ? range.startPincode
+      : `${range.startPincode}–${range.endPincode}`;
+  return `${range.name} (${span})`;
 }
 
 export default function CampaignsPage() {
@@ -60,6 +84,11 @@ export default function CampaignsPage() {
   const { data: zoneTree = [] } = useQuery({
     queryKey: ['zones-tree'],
     queryFn: async () => (await api.get('/zones/tree')).data,
+  });
+
+  const { data: pincodeRanges = [] } = useQuery<PincodeRange[]>({
+    queryKey: ['pincodes'],
+    queryFn: async () => (await api.get('/pincodes')).data,
   });
 
   const zoneOptions: ZoneOption[] = flattenZones(zoneTree);
@@ -124,6 +153,7 @@ export default function CampaignsPage() {
       name: campaign.name,
       inventoryIds: (campaign.inventoryIds ?? []).map(resolveId),
       targetZoneIds: (campaign.targetZoneIds ?? []).map(resolveId),
+      targetPincodeIds: (campaign.targetPincodeIds ?? []).map(resolveId),
       priority: campaign.priority,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -147,8 +177,19 @@ export default function CampaignsPage() {
     }));
   };
 
+  const togglePincode = (id: string) => {
+    setForm((f) => ({
+      ...f,
+      targetPincodeIds: f.targetPincodeIds.includes(id)
+        ? f.targetPincodeIds.filter((p) => p !== id)
+        : [...f.targetPincodeIds, id],
+    }));
+  };
+
   const isSubmitting = publishMutation.isPending || updateMutation.isPending;
-  const canSubmit = form.inventoryIds.length > 0 && form.targetZoneIds.length > 0;
+  const canSubmit =
+    form.inventoryIds.length > 0 &&
+    (form.targetZoneIds.length > 0 || form.targetPincodeIds.length > 0);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,7 +259,7 @@ export default function CampaignsPage() {
 
             <div>
               <p className="text-sm text-[var(--muted)] mb-2">Select Zones</p>
-              <div className="space-y-2 max-h-48 overflow-auto border border-[var(--border)] rounded-lg p-3">
+              <div className="space-y-2 max-h-40 overflow-auto border border-[var(--border)] rounded-lg p-3">
                 {zoneOptions.map((zone) => (
                   <label
                     key={zone._id}
@@ -238,6 +279,37 @@ export default function CampaignsPage() {
                   </p>
                 )}
               </div>
+            </div>
+
+            <div>
+              <p className="text-sm text-[var(--muted)] mb-2">
+                Select Pincode Ranges
+              </p>
+              <div className="space-y-2 max-h-40 overflow-auto border border-[var(--border)] rounded-lg p-3">
+                {pincodeRanges.map((range) => (
+                  <label
+                    key={range._id}
+                    className="flex items-center gap-2 text-sm cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.targetPincodeIds.includes(range._id)}
+                      onChange={() => togglePincode(range._id)}
+                    />
+                    <span>{formatPincodeLabel(range)}</span>
+                  </label>
+                ))}
+                {!pincodeRanges.length && (
+                  <p className="text-xs text-[var(--muted)]">
+                    Add pincode ranges in Pincode Management first (e.g. 629001 to
+                    629050)
+                  </p>
+                )}
+              </div>
+              <p className="text-xs text-[var(--muted)] mt-2">
+                Select at least one zone or pincode range. Players receive
+                inventory when their screen pincode matches a selected range.
+              </p>
             </div>
 
             <input
@@ -293,6 +365,12 @@ export default function CampaignsPage() {
                       Zones:{' '}
                       {c.targetZoneIds
                         ?.map((z) => (typeof z === 'string' ? z : z.name))
+                        .join(' · ') || '-'}
+                    </p>
+                    <p className="text-xs text-[var(--muted)]">
+                      Pincodes:{' '}
+                      {c.targetPincodeIds
+                        ?.map((p) => formatPincodeLabel(p))
                         .join(' · ') || '-'}
                     </p>
                   </div>
